@@ -26,6 +26,7 @@ from app.models.schemas import (
     UserOut,
     UserUpdate,
 )
+from app.platform.permissions import has_permission, permissions_for, role_permissions
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 logger = logging.getLogger("talentos.auth")
@@ -33,8 +34,8 @@ logger = logging.getLogger("talentos.auth")
 # Demo-safe in-memory reset tokens: {token: (email, expires)}
 _RESET_TOKENS: dict[str, tuple[str, datetime]] = {}
 
-# Roles a user may pick for themselves on the Settings page; anything else
-# (Administrator, HR Director, ...) is assigned by an admin.
+# Roles a user may pick for themselves on the Settings page, and only when the
+# pick grants nothing they lack; anything else is assigned by an admin.
 SELF_SERVICE_ROLES = {"Recruiter", "HR Manager", "Hiring Manager"}
 
 
@@ -122,11 +123,18 @@ def update_me(
 ):
     data = payload.model_dump(exclude_unset=True)
     role = data.get("role")
-    if role is not None and role != user.role and role not in SELF_SERVICE_ROLES:
+    # A self-chosen role may never add a permission: stepping down is fine,
+    # Recruiter -> Hiring Manager would let a recruiter approve their own requests.
+    if role is not None and role != user.role and (
+        role not in SELF_SERVICE_ROLES or not role_permissions(role) <= permissions_for(user)
+    ):
         raise HTTPException(
             status_code=403,
             detail=f"Role '{role}' can only be assigned by an administrator",
         )
+    # The key is applied server-wide below, so it is a workspace setting.
+    if "openai_api_key" in data and not has_permission(user, "settings.workspace"):
+        raise HTTPException(status_code=403, detail="Requires permission: settings.workspace")
     for field, value in data.items():
         setattr(user, field, value)
     if "openai_api_key" in data:

@@ -28,6 +28,7 @@ from app.models.schemas import (
     NotificationOut,
     TimelineEvent,
 )
+from app.platform.permissions import has_permission, require_permission
 from app.services import insights_service, report_service
 from app.services.ai_service import SKILL_BANK
 
@@ -66,7 +67,7 @@ def _job_dict(j: Job) -> dict:
 
 
 # ---------------- Feature 1: AI Candidate Comparison ----------------
-@router.post("/candidates/compare")
+@router.post("/candidates/compare", dependencies=[Depends(require_permission("candidates.read"))])
 def compare_candidates(payload: CompareRequest, db: Session = Depends(get_db)):
     if not 2 <= len(payload.candidate_ids) <= 5:
         raise HTTPException(400, "Select between 2 and 5 candidates to compare")
@@ -84,7 +85,7 @@ def compare_candidates(payload: CompareRequest, db: Session = Depends(get_db)):
 
 
 # ---------------- Feature 2: AI Resume Insights ----------------
-@router.get("/candidates/{candidate_id}/insights")
+@router.get("/candidates/{candidate_id}/insights", dependencies=[Depends(require_permission("candidates.read"))])
 def candidate_insights(candidate_id: int, db: Session = Depends(get_db)):
     c = db.query(Candidate).get(candidate_id)
     if not c:
@@ -93,7 +94,7 @@ def candidate_insights(candidate_id: int, db: Session = Depends(get_db)):
 
 
 # ---------------- Feature 4: Candidate Timeline ----------------
-@router.get("/candidates/{candidate_id}/timeline", response_model=list[TimelineEvent])
+@router.get("/candidates/{candidate_id}/timeline", response_model=list[TimelineEvent], dependencies=[Depends(require_permission("candidates.read"))])
 def candidate_timeline(candidate_id: int, db: Session = Depends(get_db)):
     c = db.query(Candidate).get(candidate_id)
     if not c:
@@ -183,7 +184,7 @@ def _sync_notifications(db: Session) -> None:
     db.commit()
 
 
-@router.get("/notifications", response_model=list[NotificationOut])
+@router.get("/notifications", response_model=list[NotificationOut], dependencies=[Depends(require_permission("notifications.read"))])
 def list_notifications(db: Session = Depends(get_db)):
     _sync_notifications(db)
     return (
@@ -194,7 +195,7 @@ def list_notifications(db: Session = Depends(get_db)):
     )
 
 
-@router.post("/notifications/{notification_id}/read", response_model=NotificationOut)
+@router.post("/notifications/{notification_id}/read", response_model=NotificationOut, dependencies=[Depends(require_permission("notifications.read"))])
 def mark_read(notification_id: int, db: Session = Depends(get_db)):
     n = db.query(Notification).get(notification_id)
     if not n:
@@ -205,7 +206,7 @@ def mark_read(notification_id: int, db: Session = Depends(get_db)):
     return n
 
 
-@router.post("/notifications/read-all")
+@router.post("/notifications/read-all", dependencies=[Depends(require_permission("notifications.read"))])
 def mark_all_read(db: Session = Depends(get_db)):
     db.query(Notification).filter(Notification.read.is_(False)).update({"read": True})
     db.commit()
@@ -213,8 +214,11 @@ def mark_all_read(db: Session = Depends(get_db)):
 
 
 # ---------------- Feature 8: Bulk Actions ----------------
-@router.post("/candidates/bulk")
-def bulk_action(payload: BulkActionRequest, db: Session = Depends(get_db)):
+@router.post("/candidates/bulk", dependencies=[Depends(require_permission("candidates.bulk"))])
+def bulk_action(payload: BulkActionRequest, db: Session = Depends(get_db),
+                user=Depends(get_current_user)):
+    if payload.action.lower() == "delete" and not has_permission(user, "candidates.delete"):
+        raise HTTPException(403, "Requires permission: candidates.delete")
     candidates = [c for c in (db.query(Candidate).get(cid) for cid in payload.candidate_ids) if c]
     if not candidates:
         raise HTTPException(404, "No matching candidates")
@@ -276,7 +280,7 @@ def bulk_action(payload: BulkActionRequest, db: Session = Depends(get_db)):
 
 
 # ---------------- Feature 9: Advanced (natural language) Search ----------------
-@router.post("/candidates/search")
+@router.post("/candidates/search", dependencies=[Depends(require_permission("candidates.read"))])
 def nl_search(payload: NLSearchRequest, db: Session = Depends(get_db)):
     filters = insights_service.parse_search_query(payload.query, SKILL_BANK)
     # v2.0: stage filter ("rejected candidates with ...") joins through applications
@@ -355,7 +359,7 @@ def _app_rows(db: Session, apps: list[Application]) -> list[dict]:
     return rows
 
 
-@router.get("/reports/candidate/{candidate_id}")
+@router.get("/reports/candidate/{candidate_id}", dependencies=[Depends(require_permission("reports.export"))])
 def report_candidate(candidate_id: int, db: Session = Depends(get_db)):
     c = db.query(Candidate).get(candidate_id)
     if not c:
@@ -368,7 +372,7 @@ def report_candidate(candidate_id: int, db: Session = Depends(get_db)):
     return _pdf_response(pdf, f"candidate_{c.name.replace(' ', '_').lower()}.pdf")
 
 
-@router.get("/reports/job/{job_id}")
+@router.get("/reports/job/{job_id}", dependencies=[Depends(require_permission("reports.export"))])
 def report_job(job_id: int, db: Session = Depends(get_db)):
     j = db.query(Job).get(job_id)
     if not j:
@@ -384,7 +388,7 @@ def report_job(job_id: int, db: Session = Depends(get_db)):
     return _pdf_response(pdf, f"job_{j.title.replace(' ', '_').lower()}.pdf")
 
 
-@router.get("/reports/pipeline")
+@router.get("/reports/pipeline", dependencies=[Depends(require_permission("reports.export"))])
 def report_pipeline(db: Session = Depends(get_db)):
     stages: dict[str, list[dict]] = {}
     for s in ["Applied", "Screening", "Interview", "Final", "Offer", "Rejected"]:
@@ -393,7 +397,7 @@ def report_pipeline(db: Session = Depends(get_db)):
     return _pdf_response(report_service.pipeline_report(stages), "hiring_pipeline.pdf")
 
 
-@router.get("/reports/interviews")
+@router.get("/reports/interviews", dependencies=[Depends(require_permission("reports.export"))])
 def report_interviews(db: Session = Depends(get_db)):
     rows = []
     for iv in db.query(Interview).order_by(Interview.scheduled_at.asc()).all():
@@ -412,7 +416,7 @@ def report_interviews(db: Session = Depends(get_db)):
     return _pdf_response(report_service.interview_report(rows), "interview_report.pdf")
 
 
-@router.get("/reports/analytics")
+@router.get("/reports/analytics", dependencies=[Depends(require_permission("reports.export"))])
 def report_analytics(db: Session = Depends(get_db)):
     from app.api.dashboard import analytics
 
@@ -420,7 +424,7 @@ def report_analytics(db: Session = Depends(get_db)):
 
 
 # ---------------- Feature 6: Dashboard extras ----------------
-@router.get("/dashboard/extras")
+@router.get("/dashboard/extras", dependencies=[Depends(require_permission("analytics.read"))])
 def dashboard_extras(db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     week_ago = now - timedelta(days=7)

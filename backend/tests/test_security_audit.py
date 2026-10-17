@@ -26,12 +26,12 @@ def test_password_reset_request_does_not_return_the_token(client):
 def test_self_service_role_change_cannot_escalate(client):
     headers = _login(client, "recruiter@talentos.ai")
     original = client.get("/api/auth/me", headers=headers).json()["role"]
-    for role in ("Administrator", "HR Director", "admin"):
+    # Hiring Manager adds approvals.decide, so it is an escalation for a
+    # Recruiter too (stepping down is covered in test_rbac.py).
+    for role in ("Administrator", "HR Director", "admin", "HR Manager", "Hiring Manager"):
         res = client.patch("/api/auth/me", json={"role": role}, headers=headers)
         assert res.status_code == 403, role
-    res = client.patch("/api/auth/me", json={"role": "Hiring Manager"}, headers=headers)
-    assert res.status_code == 200 and res.json()["role"] == "Hiring Manager"
-    client.patch("/api/auth/me", json={"role": original}, headers=headers)
+    assert client.get("/api/auth/me", headers=headers).json()["role"] == original
 
 
 def test_candidate_report_with_non_ascii_name(client, auth):

@@ -15,13 +15,14 @@ from app.models.models import (
     TodoTask,
 )
 from app.models.schemas import ActivityOut, TaskCreate, TaskOut
+from app.platform.permissions import require_permission
 
 router = APIRouter(prefix="/api", tags=["dashboard"], dependencies=[Depends(get_current_user)])
 
 STAGES = ["Applied", "Screening", "Interview", "Final", "Offer", "Rejected"]
 
 
-@router.get("/dashboard")
+@router.get("/dashboard", dependencies=[Depends(require_permission("analytics.read"))])
 def dashboard(db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     week_ago = now - timedelta(days=7)
@@ -104,19 +105,19 @@ def dashboard(db: Session = Depends(get_db)):
     }
 
 
-@router.get("/activities", response_model=list[ActivityOut])
+@router.get("/activities", response_model=list[ActivityOut], dependencies=[Depends(require_permission("analytics.read"))])
 def activities(limit: int = 15, db: Session = Depends(get_db)):
     return (
         db.query(Activity).order_by(Activity.created_at.desc()).limit(limit).all()
     )
 
 
-@router.get("/tasks", response_model=list[TaskOut])
+@router.get("/tasks", response_model=list[TaskOut], dependencies=[Depends(require_permission("tasks.read"))])
 def list_tasks(db: Session = Depends(get_db)):
     return db.query(TodoTask).order_by(TodoTask.done.asc(), TodoTask.created_at.desc()).all()
 
 
-@router.post("/tasks", response_model=TaskOut)
+@router.post("/tasks", response_model=TaskOut, dependencies=[Depends(require_permission("tasks.write"))])
 def create_task(payload: TaskCreate, db: Session = Depends(get_db)):
     t = TodoTask(title=payload.title, due_date=payload.due_date, priority=payload.priority)
     db.add(t)
@@ -125,7 +126,7 @@ def create_task(payload: TaskCreate, db: Session = Depends(get_db)):
     return t
 
 
-@router.patch("/tasks/{task_id}", response_model=TaskOut)
+@router.patch("/tasks/{task_id}", response_model=TaskOut, dependencies=[Depends(require_permission("tasks.write"))])
 def toggle_task(task_id: int, db: Session = Depends(get_db)):
     t = db.query(TodoTask).get(task_id)
     if t:
@@ -135,7 +136,7 @@ def toggle_task(task_id: int, db: Session = Depends(get_db)):
     return t
 
 
-@router.delete("/tasks/{task_id}")
+@router.delete("/tasks/{task_id}", dependencies=[Depends(require_permission("tasks.write"))])
 def delete_task(task_id: int, db: Session = Depends(get_db)):
     t = db.query(TodoTask).get(task_id)
     if t:
@@ -144,7 +145,7 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-@router.get("/analytics")
+@router.get("/analytics", dependencies=[Depends(require_permission("analytics.read"))])
 def analytics(db: Session = Depends(get_db)):
     apps = db.query(Application).all()
     candidates = db.query(Candidate).all()

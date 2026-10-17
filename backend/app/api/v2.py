@@ -33,6 +33,7 @@ from app.models.models import (
     TalentPool,
     User,
 )
+from app.platform.permissions import has_permission, require_permission
 from app.services import insights_service
 from app.services.ai_service import openai_text
 
@@ -58,7 +59,7 @@ class CommentCreate(BaseModel):
     body: str
 
 
-@router.get("/comments")
+@router.get("/comments", dependencies=[Depends(require_permission("comments.read"))])
 def list_comments(entity_type: str, entity_id: int, db: Session = Depends(get_db)):
     rows = (
         db.query(Comment)
@@ -77,7 +78,7 @@ def list_comments(entity_type: str, entity_id: int, db: Session = Depends(get_db
     ]
 
 
-@router.post("/comments")
+@router.post("/comments", dependencies=[Depends(require_permission("comments.write"))])
 def create_comment(
     payload: CommentCreate,
     db: Session = Depends(get_db),
@@ -101,11 +102,14 @@ def create_comment(
             "created_at": c.created_at.isoformat()}
 
 
-@router.delete("/comments/{comment_id}")
+@router.delete("/comments/{comment_id}", dependencies=[Depends(require_permission("comments.write"))])
 def delete_comment(comment_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     c = db.query(Comment).get(comment_id)
     if not c:
         raise HTTPException(404, "Comment not found")
+    # Comments record the author's name only, so ownership is by name.
+    if c.author_name != user.full_name and not has_permission(user, "comments.delete"):
+        raise HTTPException(403, "Only the author or a user with comments.delete can remove this comment")
     db.delete(c)
     audit(db, user.email, "comment.delete", str(comment_id))
     db.commit()
@@ -140,7 +144,7 @@ def _approval_out(db: Session, a: Approval) -> dict:
     }
 
 
-@router.get("/approvals")
+@router.get("/approvals", dependencies=[Depends(require_permission("approvals.read"))])
 def list_approvals(status: str = Query(""), db: Session = Depends(get_db)):
     q = db.query(Approval)
     if status:
@@ -148,7 +152,7 @@ def list_approvals(status: str = Query(""), db: Session = Depends(get_db)):
     return [_approval_out(db, a) for a in q.order_by(Approval.created_at.desc()).all()]
 
 
-@router.post("/approvals")
+@router.post("/approvals", dependencies=[Depends(require_permission("approvals.request"))])
 def request_approval(payload: ApprovalCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     app_ = db.query(Application).get(payload.application_id)
     if not app_:
@@ -163,7 +167,7 @@ def request_approval(payload: ApprovalCreate, db: Session = Depends(get_db), use
     return _approval_out(db, a)
 
 
-@router.post("/approvals/{approval_id}/decide")
+@router.post("/approvals/{approval_id}/decide", dependencies=[Depends(require_permission("approvals.decide"))])
 def decide_approval(
     approval_id: int,
     payload: ApprovalDecision,
@@ -225,7 +229,7 @@ def _email_out(m: EmailMessage) -> dict:
     }
 
 
-@router.get("/email-templates")
+@router.get("/email-templates", dependencies=[Depends(require_permission("emails.read"))])
 def list_templates(db: Session = Depends(get_db)):
     return [
         {"id": t.id, "kind": t.kind, "name": t.name, "subject": t.subject, "body": t.body}
@@ -233,7 +237,7 @@ def list_templates(db: Session = Depends(get_db)):
     ]
 
 
-@router.post("/emails/compose")
+@router.post("/emails/compose", dependencies=[Depends(require_permission("emails.send"))])
 def compose_email(payload: EmailCompose, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     cand = db.query(Candidate).get(payload.candidate_id)
     if not cand:
@@ -262,7 +266,7 @@ def compose_email(payload: EmailCompose, db: Session = Depends(get_db), user: Us
     return _email_out(m)
 
 
-@router.patch("/emails/{email_id}")
+@router.patch("/emails/{email_id}", dependencies=[Depends(require_permission("emails.send"))])
 def update_email(email_id: int, payload: EmailUpdate, db: Session = Depends(get_db)):
     m = db.query(EmailMessage).get(email_id)
     if not m:
@@ -277,7 +281,7 @@ def update_email(email_id: int, payload: EmailUpdate, db: Session = Depends(get_
     return _email_out(m)
 
 
-@router.post("/emails/{email_id}/send")
+@router.post("/emails/{email_id}/send", dependencies=[Depends(require_permission("emails.send"))])
 def send_email(email_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     m = db.query(EmailMessage).get(email_id)
     if not m:
@@ -293,7 +297,7 @@ def send_email(email_id: int, db: Session = Depends(get_db), user: User = Depend
     return _email_out(m)
 
 
-@router.get("/emails")
+@router.get("/emails", dependencies=[Depends(require_permission("emails.read"))])
 def email_history(
     candidate_id: Optional[int] = Query(None),
     status: str = Query(""),
@@ -325,12 +329,12 @@ def _pool_out(db: Session, p: TalentPool) -> dict:
     }
 
 
-@router.get("/pools")
+@router.get("/pools", dependencies=[Depends(require_permission("pools.read"))])
 def list_pools(db: Session = Depends(get_db)):
     return [_pool_out(db, p) for p in db.query(TalentPool).order_by(TalentPool.name).all()]
 
 
-@router.post("/pools")
+@router.post("/pools", dependencies=[Depends(require_permission("pools.write"))])
 def create_pool(payload: PoolCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     p = TalentPool(name=payload.name, description=payload.description, skills=dumps(payload.skills))
     db.add(p)
@@ -340,7 +344,7 @@ def create_pool(payload: PoolCreate, db: Session = Depends(get_db), user: User =
     return _pool_out(db, p)
 
 
-@router.delete("/pools/{pool_id}")
+@router.delete("/pools/{pool_id}", dependencies=[Depends(require_permission("pools.write"))])
 def delete_pool(pool_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     p = db.query(TalentPool).get(pool_id)
     if not p:
@@ -351,7 +355,7 @@ def delete_pool(pool_id: int, db: Session = Depends(get_db), user: User = Depend
     return {"ok": True}
 
 
-@router.get("/pools/{pool_id}/members")
+@router.get("/pools/{pool_id}/members", dependencies=[Depends(require_permission("pools.read"))])
 def pool_members(pool_id: int, q: str = Query(""), db: Session = Depends(get_db)):
     p = db.query(TalentPool).get(pool_id)
     if not p:
@@ -376,7 +380,7 @@ class MemberAdd(BaseModel):
     candidate_id: int
 
 
-@router.post("/pools/{pool_id}/members")
+@router.post("/pools/{pool_id}/members", dependencies=[Depends(require_permission("pools.write"))])
 def add_member(pool_id: int, payload: MemberAdd, db: Session = Depends(get_db)):
     if not db.query(TalentPool).get(pool_id):
         raise HTTPException(404, "Pool not found")
@@ -394,7 +398,7 @@ def add_member(pool_id: int, payload: MemberAdd, db: Session = Depends(get_db)):
     return {"ok": True, "already_member": False}
 
 
-@router.delete("/pools/{pool_id}/members/{candidate_id}")
+@router.delete("/pools/{pool_id}/members/{candidate_id}", dependencies=[Depends(require_permission("pools.write"))])
 def remove_member(pool_id: int, candidate_id: int, db: Session = Depends(get_db)):
     m = (
         db.query(PoolMember)
@@ -407,7 +411,7 @@ def remove_member(pool_id: int, candidate_id: int, db: Session = Depends(get_db)
     return {"ok": True}
 
 
-@router.get("/pools/{pool_id}/recommendations")
+@router.get("/pools/{pool_id}/recommendations", dependencies=[Depends(require_permission("pools.read"))])
 def pool_recommendations(pool_id: int, db: Session = Depends(get_db)):
     """AI-recommended candidates for a pool, scored on skill overlap."""
     p = db.query(TalentPool).get(pool_id)
@@ -433,7 +437,7 @@ def pool_recommendations(pool_id: int, db: Session = Depends(get_db)):
     return recs[:10]
 
 
-@router.get("/pools/{pool_id}/export")
+@router.get("/pools/{pool_id}/export", dependencies=[Depends(require_permission("reports.export"))])
 def export_pool(pool_id: int, db: Session = Depends(get_db)):
     p = db.query(TalentPool).get(pool_id)
     if not p:
@@ -456,7 +460,7 @@ def export_pool(pool_id: int, db: Session = Depends(get_db)):
 # ====================== Module 10: Document center ======================
 
 
-@router.get("/documents")
+@router.get("/documents", dependencies=[Depends(require_permission("documents.read"))])
 def list_documents(kind: str = Query(""), q: str = Query(""), db: Session = Depends(get_db)):
     query = db.query(Document)
     if kind:
@@ -474,7 +478,7 @@ def list_documents(kind: str = Query(""), q: str = Query(""), db: Session = Depe
     ]
 
 
-@router.get("/documents/{document_id}")
+@router.get("/documents/{document_id}", dependencies=[Depends(require_permission("documents.read"))])
 def get_document(document_id: int, db: Session = Depends(get_db)):
     d = db.query(Document).get(document_id)
     if not d:
@@ -495,7 +499,7 @@ def get_document(document_id: int, db: Session = Depends(get_db)):
     }
 
 
-@router.get("/documents/{document_id}/download")
+@router.get("/documents/{document_id}/download", dependencies=[Depends(require_permission("documents.read"))])
 def download_document(document_id: int, db: Session = Depends(get_db)):
     d = db.query(Document).get(document_id)
     if not d:
@@ -611,7 +615,7 @@ def admin_usage(db: Session = Depends(get_db), _admin: User = Depends(require_ad
 # ====================== Module 6: Executive analytics ======================
 
 
-@router.get("/analytics/executive")
+@router.get("/analytics/executive", dependencies=[Depends(require_permission("analytics.executive"))])
 def executive_analytics(
     department: str = Query(""),
     location: str = Query(""),
@@ -704,7 +708,7 @@ def executive_analytics(
 # ====================== Module 8: AI match breakdown ======================
 
 
-@router.get("/applications/{application_id}/match-breakdown")
+@router.get("/applications/{application_id}/match-breakdown", dependencies=[Depends(require_permission("candidates.read"))])
 def match_breakdown(application_id: int, db: Session = Depends(get_db)):
     a = db.query(Application).get(application_id)
     if not a:
@@ -733,7 +737,7 @@ def match_breakdown(application_id: int, db: Session = Depends(get_db)):
 # ====================== Module 3: Interview AI summary ======================
 
 
-@router.post("/interviews/{interview_id}/ai-summary")
+@router.post("/interviews/{interview_id}/ai-summary", dependencies=[Depends(require_permission("interviews.write"))])
 def interview_ai_summary(interview_id: int, db: Session = Depends(get_db)):
     iv = db.query(Interview).get(interview_id)
     if not iv:
@@ -773,7 +777,7 @@ def interview_ai_summary(interview_id: int, db: Session = Depends(get_db)):
 # ====================== Global search (command palette) ======================
 
 
-@router.get("/search")
+@router.get("/search", dependencies=[Depends(require_permission("candidates.read"))])
 def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_db)):
     ql = q.lower()
     results = []
@@ -799,7 +803,7 @@ def global_search(q: str = Query(..., min_length=1), db: Session = Depends(get_d
 # ====================== Copilot context ======================
 
 
-@router.get("/copilot/context")
+@router.get("/copilot/context", dependencies=[Depends(require_permission("ai.use"))])
 def copilot_context(db: Session = Depends(get_db)):
     """Today's snapshot the copilot workspace shows alongside chat."""
     now = _now()

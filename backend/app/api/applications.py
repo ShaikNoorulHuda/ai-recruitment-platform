@@ -6,6 +6,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.models import Activity, Application, Candidate, Job
 from app.models.schemas import ApplicationCreate, ApplicationOut, StageUpdate
+from app.platform.permissions import require_permission
 from app.services import ai_service
 
 router = APIRouter(
@@ -29,7 +30,7 @@ def _to_out(a: Application, db: Session) -> ApplicationOut:
     )
 
 
-@router.get("", response_model=list[ApplicationOut])
+@router.get("", response_model=list[ApplicationOut], dependencies=[Depends(require_permission("candidates.read"))])
 def list_applications(
     job_id: int | None = Query(None),
     candidate_id: int | None = Query(None),
@@ -46,7 +47,7 @@ def list_applications(
     return [_to_out(a, db) for a in q.order_by(Application.match_score.desc()).all()]
 
 
-@router.post("", response_model=ApplicationOut)
+@router.post("", response_model=ApplicationOut, dependencies=[Depends(require_permission("candidates.write"))])
 def create_application(payload: ApplicationCreate, db: Session = Depends(get_db)):
     job = db.query(Job).get(payload.job_id)
     cand = db.query(Candidate).get(payload.candidate_id)
@@ -74,7 +75,7 @@ def create_application(payload: ApplicationCreate, db: Session = Depends(get_db)
     return _to_out(a, db)
 
 
-@router.patch("/{app_id}/stage", response_model=ApplicationOut)
+@router.patch("/{app_id}/stage", response_model=ApplicationOut, dependencies=[Depends(require_permission("candidates.write"))])
 def update_stage(app_id: int, payload: StageUpdate, db: Session = Depends(get_db)):
     if payload.stage not in STAGES:
         raise HTTPException(400, f"Invalid stage. Must be one of {STAGES}")
@@ -93,7 +94,7 @@ def update_stage(app_id: int, payload: StageUpdate, db: Session = Depends(get_db
     return _to_out(a, db)
 
 
-@router.delete("/{app_id}")
+@router.delete("/{app_id}", dependencies=[Depends(require_permission("candidates.write"))])
 def delete_application(app_id: int, db: Session = Depends(get_db)):
     a = db.query(Application).get(app_id)
     if not a:

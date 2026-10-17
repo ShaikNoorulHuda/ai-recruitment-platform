@@ -6,6 +6,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.models import Activity, Application, Candidate, Interview, Job
 from app.models.schemas import InterviewCreate, InterviewOut, InterviewUpdate
+from app.platform.permissions import require_permission
 from app.services import ai_service
 
 router = APIRouter(
@@ -31,7 +32,7 @@ def _to_out(i: Interview, db: Session) -> InterviewOut:
     )
 
 
-@router.get("", response_model=list[InterviewOut])
+@router.get("", response_model=list[InterviewOut], dependencies=[Depends(require_permission("interviews.read"))])
 def list_interviews(
     status: str = Query(""),
     application_id: int | None = Query(None),
@@ -45,7 +46,7 @@ def list_interviews(
     return [_to_out(i, db) for i in q.order_by(Interview.scheduled_at.asc()).all()]
 
 
-@router.post("", response_model=InterviewOut)
+@router.post("", response_model=InterviewOut, dependencies=[Depends(require_permission("interviews.write"))])
 def create_interview(payload: InterviewCreate, db: Session = Depends(get_db)):
     app_ = db.query(Application).get(payload.application_id)
     if not app_:
@@ -80,7 +81,7 @@ def create_interview(payload: InterviewCreate, db: Session = Depends(get_db)):
     return _to_out(i, db)
 
 
-@router.patch("/{interview_id}", response_model=InterviewOut)
+@router.patch("/{interview_id}", response_model=InterviewOut, dependencies=[Depends(require_permission("interviews.write"))])
 def update_interview(interview_id: int, payload: InterviewUpdate, db: Session = Depends(get_db)):
     i = db.query(Interview).get(interview_id)
     if not i:
@@ -92,7 +93,7 @@ def update_interview(interview_id: int, payload: InterviewUpdate, db: Session = 
     return _to_out(i, db)
 
 
-@router.post("/{interview_id}/regenerate", response_model=InterviewOut)
+@router.post("/{interview_id}/regenerate", response_model=InterviewOut, dependencies=[Depends(require_permission("interviews.write"))])
 def regenerate_kit(interview_id: int, db: Session = Depends(get_db)):
     i = db.query(Interview).get(interview_id)
     if not i:
@@ -114,7 +115,7 @@ def regenerate_kit(interview_id: int, db: Session = Depends(get_db)):
     return _to_out(i, db)
 
 
-@router.delete("/{interview_id}")
+@router.delete("/{interview_id}", dependencies=[Depends(require_permission("interviews.write"))])
 def delete_interview(interview_id: int, db: Session = Depends(get_db)):
     i = db.query(Interview).get(interview_id)
     if not i:
