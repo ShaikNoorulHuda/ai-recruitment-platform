@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+backend/venv/
+.venv/
+.pytest_cache/
+
+# Secrets and local state (never commit)
+backend/.env
+backend/.secret_key
+backend/*.db
+backend/uploads/
+
+# Generated
+graphify-out/
+share-package/
+*.zip

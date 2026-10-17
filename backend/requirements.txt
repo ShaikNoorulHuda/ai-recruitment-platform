@@ -1,0 +1,16 @@
+﻿fastapi
+uvicorn[standard]
+sqlalchemy
+python-jose[cryptography]
+passlib[bcrypt]
+python-multipart
+pymupdf
+python-docx
+openai
+pydantic-settings
+email-validator
+fpdf2
+
+# dev / test
+pytest
+httpx
