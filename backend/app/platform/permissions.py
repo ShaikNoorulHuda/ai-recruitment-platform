@@ -47,23 +47,23 @@ LEGACY_ROLE_MAP = {
 _READ = {
     "jobs.read", "candidates.read", "interviews.read", "analytics.read",
     "documents.read", "pools.read", "emails.read", "comments.read",
-    "approvals.read", "notifications.read",
+    "approvals.read", "notifications.read", "tasks.read",
 }
 _RECRUITER_WRITE = _READ | {
     "jobs.write", "candidates.write", "candidates.bulk", "interviews.write",
     "pools.write", "emails.send", "comments.write", "approvals.request",
-    "reports.export", "ai.use",
+    "reports.export", "ai.use", "tasks.write",
 }
 _HIRING_MANAGER = _READ | {
-    "comments.write", "approvals.decide", "interviews.write", "ai.use",
+    "comments.write", "approvals.decide", "interviews.write", "ai.use", "tasks.write",
 }
 _INTERVIEWER = {
     "candidates.read", "interviews.read", "interviews.write",
-    "comments.read", "comments.write", "notifications.read",
+    "comments.read", "comments.write", "notifications.read", "tasks.read", "tasks.write",
 }
 _HR_DIRECTOR = _RECRUITER_WRITE | {
     "candidates.delete", "jobs.delete", "approvals.decide",
-    "analytics.executive", "audit.read",
+    "analytics.executive", "audit.read", "comments.delete",
 }
 _ALL = _HR_DIRECTOR | {
     "admin.users", "admin.usage", "settings.workspace",
@@ -82,10 +82,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
 ALL_PERMISSIONS = sorted(_ALL)
 
 
-def canonical_role(user) -> str:
-    if getattr(user, "is_admin", False):
-        return ADMINISTRATOR
-    role = (getattr(user, "role", "") or "").strip()
+def _canonical(role: str) -> str:
+    role = (role or "").strip()
     if role in ROLES:
         return role
     # Unknown legacy strings default to Recruiter — the historical behaviour
@@ -93,8 +91,19 @@ def canonical_role(user) -> str:
     return LEGACY_ROLE_MAP.get(role.lower(), RECRUITER)
 
 
+def canonical_role(user) -> str:
+    if getattr(user, "is_admin", False):
+        return ADMINISTRATOR
+    return _canonical(getattr(user, "role", ""))
+
+
 def permissions_for(user) -> set[str]:
     return ROLE_PERMISSIONS[canonical_role(user)]
+
+
+def role_permissions(role: str) -> set[str]:
+    """Permissions a (free-text) role string would grant a non-admin user."""
+    return ROLE_PERMISSIONS[_canonical(role)]
 
 
 def has_permission(user, permission: str) -> bool:

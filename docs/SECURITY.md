@@ -18,13 +18,13 @@
 ## Authorization
 - Every product endpoint requires a valid user (`get_current_user`); the v2
   router enforces it router-wide.
-- RBAC: `require_admin` guards the admin and platform-management routes.
-  `require_permission` (see PERMISSIONS.md) exists but is **not yet applied to
-  product routes** — today the permission matrix only drives what the UI shows,
-  so any signed-in user can call write/delete endpoints directly. Users may
-  pick only Recruiter / HR Manager / Hiring Manager for themselves; other roles
-  are admin-assigned. Self-demotion/self-deactivation guards on admin user
-  management.
+- RBAC: `require_admin` guards the admin and platform-management routes and
+  `require_permission` (see PERMISSIONS.md) guards every product route, so a
+  Read Only user gets 403 on any write and only HR Director / Administrator can
+  delete jobs or candidates. `tests/test_rbac.py` fails if a new `/api` route
+  is added without a guard. A user may change their own role only to one that
+  grants nothing they lack (stepping down); everything else is admin-assigned.
+  Self-demotion/self-deactivation guards on admin user management.
 - Subscription tier enforced server-side by the feature-gate middleware —
   hiding UI is never the only control.
 
@@ -47,12 +47,13 @@ actor email and timestamp. Admins read it at `/api/admin/audit-logs`.
 ## Secrets
 All secrets come from environment variables / `.env` (never committed):
 `SECRET_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
-`AZURE_OPENAI_*`, `SLACK_WEBHOOK_URL`. A user-scoped OpenAI key can be stored
-per account; treat the DB file's permissions accordingly.
+`AZURE_OPENAI_*`, `SLACK_WEBHOOK_URL`. An OpenAI key saved on the Settings
+page is stored on the account and applied to the whole running server, so
+saving one requires `settings.workspace` (Administrators); treat the DB file's
+permissions accordingly.
 
 ## Production checklist
 - [ ] Set a strong random `SECRET_KEY` in the environment (shared by all nodes)
-- [ ] Apply `require_permission` to product write/delete routes
 - [ ] Shorten access-token expiry (e.g. 30 min) and rely on refresh rotation
 - [ ] Serve exclusively over TLS; restrict CORS `allow_origins` to real hosts
 - [ ] Wire SMTP for password reset (tokens currently go to the server log)

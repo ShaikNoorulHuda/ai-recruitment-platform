@@ -6,6 +6,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.models import Activity, Application, Candidate, Job
 from app.models.schemas import CandidateOut, CandidateUpdate
+from app.platform.permissions import require_permission
 from app.services import ai_service, parser_service
 
 router = APIRouter(
@@ -27,7 +28,7 @@ def to_out(c: Candidate, include_resume: bool = False) -> CandidateOut:
     return CandidateOut(**data)
 
 
-@router.get("", response_model=list[CandidateOut])
+@router.get("", response_model=list[CandidateOut], dependencies=[Depends(require_permission("candidates.read"))])
 def list_candidates(
     q: str = Query(""),
     skill: str = Query(""),
@@ -46,7 +47,7 @@ def list_candidates(
     return [to_out(c) for c in query.all()]
 
 
-@router.get("/{candidate_id}", response_model=CandidateOut)
+@router.get("/{candidate_id}", response_model=CandidateOut, dependencies=[Depends(require_permission("candidates.read"))])
 def get_candidate(candidate_id: int, db: Session = Depends(get_db)):
     c = db.query(Candidate).get(candidate_id)
     if not c:
@@ -54,7 +55,7 @@ def get_candidate(candidate_id: int, db: Session = Depends(get_db)):
     return to_out(c, include_resume=True)
 
 
-@router.patch("/{candidate_id}", response_model=CandidateOut)
+@router.patch("/{candidate_id}", response_model=CandidateOut, dependencies=[Depends(require_permission("candidates.write"))])
 def update_candidate(candidate_id: int, payload: CandidateUpdate, db: Session = Depends(get_db)):
     c = db.query(Candidate).get(candidate_id)
     if not c:
@@ -68,7 +69,7 @@ def update_candidate(candidate_id: int, payload: CandidateUpdate, db: Session = 
     return to_out(c, include_resume=True)
 
 
-@router.delete("/{candidate_id}")
+@router.delete("/{candidate_id}", dependencies=[Depends(require_permission("candidates.delete"))])
 def delete_candidate(candidate_id: int, db: Session = Depends(get_db)):
     c = db.query(Candidate).get(candidate_id)
     if not c:
@@ -131,7 +132,7 @@ def _store_candidate(db: Session, parsed: dict, filename: str, resume_text: str,
     return c
 
 
-@router.post("/upload", response_model=list[CandidateOut])
+@router.post("/upload", response_model=list[CandidateOut], dependencies=[Depends(require_permission("candidates.write"))])
 async def upload_resumes(
     files: list[UploadFile] = File(...),
     job_id: int | None = Query(None),
@@ -158,7 +159,7 @@ async def upload_resumes(
     return [to_out(c) for c in created]
 
 
-@router.post("/{candidate_id}/reanalyze", response_model=CandidateOut)
+@router.post("/{candidate_id}/reanalyze", response_model=CandidateOut, dependencies=[Depends(require_permission("candidates.write"))])
 def reanalyze(candidate_id: int, db: Session = Depends(get_db)):
     c = db.query(Candidate).get(candidate_id)
     if not c:
