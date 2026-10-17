@@ -3,6 +3,28 @@
 All notable changes to TalentOS AI are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+- **The permission matrix is enforced.** `require_permission` existed but no
+  product route used it, so any signed-in user (Read Only, Interviewer) could
+  delete candidates and jobs, decide approvals, send emails and export
+  reports by calling the API. Every `/api` route except sign-in, the caller's
+  own profile and the platform metadata now carries a permission or admin
+  guard; a test fails if a new route is added without one.
+- Self-service role changes can no longer add permissions: "HR Manager" maps
+  to HR Director, so any user could give themselves delete and approval
+  rights, and Recruiter → Hiring Manager allowed approving one's own request.
+  Stepping down still works.
+- Saving an OpenAI key on the Settings page applies it to the whole server; it
+  now requires `settings.workspace` (Administrators).
+- Comments can be deleted only by their author or a user with
+  `comments.delete` (HR Director, Administrator).
+
+### Added
+- Permissions `tasks.read`, `tasks.write` (dashboard to-dos; not Read Only) and
+  `comments.delete` (HR Director). `tests/test_rbac.py` (9 tests).
+
 ## [3.0.0] — 2026-07-13 · Platform release
 
 One codebase now serves **TalentOS Lite, Pro, and Enterprise**, selected by
